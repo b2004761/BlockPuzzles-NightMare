@@ -71,6 +71,7 @@ const blockPuzzleMessages = {
     "bin.skip": "スキップ"
   },
   "en": {
+    "settings.strength": "Intensity",
     "settings.nightmare": "Nightmare mode",
     "game.title": "Block Puzzle",
     "settings.effects": "Visual style",
@@ -142,6 +143,7 @@ const blockPuzzleMessages = {
     "bin.skip": "Skip"
   },
   "vi": {
+    "settings.strength": "Cường độ",
     "settings.nightmare": "Chế độ ác mộng",
     "game.title": "Xếp hình khối",
     "settings.effects": "Hiệu ứng",

@@ -58,21 +58,19 @@ nav svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2.2;st
 #stage{position:relative;min-height:0;overflow:hidden;touch-action:none}
 #stage::after{content:"";position:absolute;inset:0;pointer-events:none;z-index:1;
   background:radial-gradient(ellipse at 50% 42%,transparent 39%,#30213b88 100%);
-  opacity:var(--dusk,.16);transition:opacity 5s ease}
+  opacity:var(--dusk,.08)}
 @media(prefers-reduced-motion:reduce){#stage::after{transition:none}}
 .nightmare-setting{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:14px;
   font-size:15px;font-weight:700;color:var(--ink2);cursor:pointer}
 .nightmare-setting input{width:19px;height:19px;accent-color:#76528d}
-body.nightmare header,body.nightmare footer{background:linear-gradient(#30263c,#211b2c);color:#f0e2f4}
-body.nightmare :is(.hint-slot,#count,#saved){color:#e1cce9}
-body.nightmare .card{background:#30263c;color:#f5eafa;border-color:#685378}
-body.nightmare .nightmare-setting{color:#e1cce9}
-body.nightmare .language-setting{color:#e1cce9}
-body.nightmare .secondary{background:#45344f;color:#f5eafa;border-color:#685378!important;box-shadow:0 3px 0 #21172c}
-body.nightmare #stage::after{background:radial-gradient(ellipse at 50% 42%,transparent 25%,#201228bb 100%)}
-body.nightmare #stage::before{content:"";position:absolute;inset:8px;pointer-events:none;z-index:1;
-  border:1px solid #b399c341;border-radius:18px;box-shadow:0 0 22px #27152e55,inset 0 0 16px #27152e33}
-body.nightmare #titleDlg{background:linear-gradient(#21172c33,#21172c99)}
+.nightmare-strength{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:8px;font-size:13px;color:var(--ink2)}
+.nightmare-strength input{width:110px;accent-color:#76528d}
+#stage::after{background:radial-gradient(ellipse at 50% 42%,transparent 25%,#201228bb 100%)}
+body.haunted #stage::before{content:"";position:absolute;inset:8px;pointer-events:none;z-index:1;
+  opacity:var(--dusk,.08);
+  border:1px solid #b399c341;border-radius:18px;box-shadow:0 0 22px #27152e55,inset 0 0 calc(16px + var(--pulse,0) * 30px) #71385888;
+  background:repeating-linear-gradient(0deg,#23152b0b 0px,#23152b0b 1px,transparent 1px,transparent 4px)}
+@media(prefers-reduced-motion:reduce){body.haunted #stage::before{box-shadow:none}}
 #scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
 footer{display:flex;align-items:center;justify-content:space-between;gap:10px;
   padding:8px clamp(12px,3.5vw,40px) calc(8px + env(safe-area-inset-bottom));
@@ -300,6 +298,7 @@ html:lang(zh){font-family:system-ui,sans-serif}
   <button class="secondary" id="replayBtn" hidden data-i18n="replay">Replay a level</button>
   <button class="secondary" id="downBtn" hidden data-i18n="bin.down">Go down into the bin</button>
   <label class="nightmare-setting"><input type="checkbox" data-nightmare><span data-i18n="settings.nightmare">Nightmare mode</span></label>
+  <label class="nightmare-strength"><span data-i18n="settings.strength">Intensity</span><input type="range" min="0" max="100" step="5" data-strength><output data-strength-value></output></label>
   <label class="language-setting">
     <span data-i18n="settings.language">Language</span>
     <select data-language-select>
@@ -352,6 +351,7 @@ html:lang(zh){font-family:system-ui,sans-serif}
     </div>
   </fieldset>
   <label class="nightmare-setting"><input type="checkbox" data-nightmare><span data-i18n="settings.nightmare">Nightmare mode</span></label>
+  <label class="nightmare-strength"><span data-i18n="settings.strength">Intensity</span><input type="range" min="0" max="100" step="5" data-strength><output data-strength-value></output></label>
   <label class="language-setting">
     <span data-i18n="settings.language">Language</span>
     <select data-language-select>
@@ -840,10 +840,17 @@ const duskLight = {
 };
 let nightmare = false;
 try { nightmare = localStorage.getItem('bp.nightmare') === 'on'; } catch {}
+let strength = .8;
+try {
+  const saved = localStorage.getItem('bp.nightmareStrength');
+  if (saved !== null && Number.isFinite(Number(saved))) strength = clamp(Number(saved), 0, 1);
+} catch {}
 const nightmareInputs = [...document.querySelectorAll('[data-nightmare]')];
 function syncNightmare() {
   document.body.classList.toggle('nightmare', nightmare);
   for (const input of nightmareInputs) input.checked = nightmare;
+  for (const input of document.querySelectorAll('[data-strength]')) input.value = String(Math.round(strength * 100));
+  for (const output of document.querySelectorAll('[data-strength-value]')) output.value = Math.round(strength * 100) + '%';
 }
 syncNightmare();
 for (const input of nightmareInputs) input.addEventListener('change', () => {
@@ -851,16 +858,46 @@ for (const input of nightmareInputs) input.addEventListener('change', () => {
   syncNightmare();
   try { localStorage.setItem('bp.nightmare', nightmare ? 'on' : 'off'); } catch {}
 });
+for (const input of document.querySelectorAll('[data-strength]')) input.addEventListener('input', () => {
+  strength = Number(input.value) / 100;
+  syncNightmare();
+  try { localStorage.setItem('bp.nightmareStrength', String(strength)); } catch {}
+});
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-let dusk = 0, duskLabel = -1, nightDusk = 0;
-function updateDusk(dt) {
-  const target = nightmare ? 1 : G.mode === 'title' ? 0 : clamp((G.level - 1) / 10, 0, 1);
-  dusk += (target - dusk) * (1 - Math.exp(-dt * .35));
-  nightDusk += ((nightmare ? 1 : 0) - nightDusk) * (1 - Math.exp(-dt * .35));
-  if (target !== duskLabel) {
-    duskLabel = target;
-    stageEl.style.setProperty('--dusk', String(.16 + target * .76));
+let dusk = 0, duskLabel = -1, nightDusk = 0, haunt = 0;
+let seenParts = null;
+let heartWait = 0, heartAge = 1;
+function updateHaunting(dt) {
+  const parts = new Set(G.pieces.filter(p => p.isPart));
+  if (seenParts && G.mode !== 'title') {
+    for (const p of parts) if (!seenParts.has(p)) {
+      haunt = Math.max(haunt, nightmare ? strength : .4);
+      break;
+    }
   }
+  seenParts = parts;
+  haunt = Math.max(0, haunt - dt / 9);
+  document.body.classList.toggle('haunted', haunt > .08);
+  if (haunt > .08 && G.mode !== 'title') {
+    heartWait -= dt;
+    heartAge += dt;
+    if (heartWait <= 0) {
+      SND.heartbeat(haunt);
+      heartAge = 0;
+      heartWait = 60 / (68 + 76 * haunt);
+    }
+    const pulse = Math.exp(-heartAge * 15) + (heartAge > .16 ? .65 * Math.exp(-(heartAge - .16) * 18) : 0);
+    stageEl.style.setProperty('--pulse', String(pulse * haunt));
+  } else {
+    heartWait = 0; heartAge = 1;
+    stageEl.style.setProperty('--pulse', '0');
+  }
+}
+function updateDusk(dt) {
+  const target = haunt;
+  dusk += (target - dusk) * (1 - Math.exp(-dt * .35));
+  nightDusk += ((nightmare ? haunt : 0) - nightDusk) * (1 - Math.exp(-dt * .35));
+  stageEl.style.setProperty('--dusk', String(.08 + dusk * .84));
   hemi.color.copy(duskLight.sky).lerp(duskLight.lateSky, dusk);
   hemi.groundColor.copy(duskLight.ground).lerp(duskLight.lateGround, dusk);
   sun.color.copy(duskLight.sun).lerp(duskLight.lateSun, dusk);
@@ -7550,11 +7587,11 @@ const SND = (() => {
     tone('sine', f * .998, f * .997, t + .19, .018, .56, level * .25, { pan: -pan, wet: .35 });
   }
   let nextBell = 0, bellStep = 0;
-  function atmosphere() {
-    if (!ready() || !MUSIC.playing || G.paused || document.hidden) return;
+  function atmosphere(haunt) {
+    if (haunt < .08 || !ready() || !MUSIC.playing || G.paused || document.hidden) return;
     const t = now();
     if (t < nextBell) return;
-    const unease = nightmare ? 1 : G.mode === 'title' ? 0 : clamp((G.level - 1) / 10, 0, 1);
+    const unease = haunt;
     const notes = [554.37, 830.61, 587.33, 554.37, 739.99, 659.25];
     const i = bellStep++ % notes.length;
     glassBell(notes[i], t + .02, .015, i % 2 ? .38 : -.38);
@@ -7564,16 +7601,22 @@ const SND = (() => {
       tone('sine', 139.1, 138.7, t + .2, .7, 1.5, .007 * unease, { wet: .3 });
       glassBell(notes[i] * .94387, t + .72, .008 * unease, i % 2 ? .4 : -.4);
     }
-    if (nightmare && i % 3 === 1) {
+    if (nightmare && strength > 0 && i % 3 === 1) {
       // Slow, quiet beating between two low pitches.
-      tone('sine', 69.3, 69.0, t + .15, 1.2, 2.1, .014, { wet: .35 });
-      tone('sine', 70.1, 69.7, t + .2, 1.3, 2.0, .009, { wet: .35 });
-      glassBell(notes[i] * .8909, t + 1.05, .009, -.45);
+      tone('sine', 69.3, 69.0, t + .15, 1.2, 2.1, .014 * strength, { wet: .35 });
+      tone('sine', 70.1, 69.7, t + .2, 1.3, 2.0, .009 * strength, { wet: .35 });
+      glassBell(notes[i] * .8909, t + 1.05, .009 * strength, -.45);
     }
     nextBell = t + [3.4, 2.6, 4.1, 3.1, 3.8, 4.4][i] * (1 - .22 * unease);
   }
+  function heartbeat(level) {
+    if (!ready() || G.paused || document.hidden) return;
+    const t = now() + .01, v = clamp(level, 0, 1);
+    tone('sine', 68, 43, t, .018, .115, .12 * v, { wet: .025 });
+    tone('sine', 82, 49, t + .16, .014, .095, .08 * v, { wet: .025 });
+  }
   const api = {
-    unlock, init, music: MUSIC, pumpBinAudio, atmosphere,
+    unlock, init, music: MUSIC, pumpBinAudio, atmosphere, heartbeat,
     get on() { return on; },
     get screamReady() { return !!SCREAM.buf; },
     toggle() {
@@ -7607,7 +7650,7 @@ const SND = (() => {
       if (!ready()) return; const t = now(), k = 1 + (Math.random() - 0.5) * 0.12;
       noise(t, 0.001, 0.035, 0.38, 'bandpass', 3000 * k, 2200 * k, 1.6, { wet: 0.12 });
       tone('sine', 340 * k, 300 * k, t, 0.002, 0.16, 0.3, { wet: 0.12 }); tone('sine', 520 * k, 500 * k, t, 0.002, 0.09, 0.12, { wet: 0.1 }); tone('sine', 150, 110, t, 0.002, 0.08, 0.24, { wet: 0 });
-      if (!(p && p.isPart)) glassBell([554.37, 622.25, 739.99, 830.61][Math.abs(p?.color || 0) % 4], t + .06, .025, panOf(p));
+      if (!(p && p.isPart)) tone('triangle', 1150 * voice(p), 1500 * voice(p), t + 0.06, 0.008, 0.09, 0.04, { glide: 0.07, wet: 0.1 });
       else noise(t + 0.01, 0.004, 0.1, 0.16, 'lowpass', 1200, 300, 1.2, { wet: 0.08 });
     },
     nope() { if (!ready()) return; const t = now(); for (const d of [0, 0.1]) { tone('sine', 230, 190, t + d, 0.002, 0.08, 0.22, { wet: 0.05 }); noise(t + d, 0.001, 0.04, 0.12, 'lowpass', 800, 500, 0.7); } },
@@ -8512,8 +8555,9 @@ function boot(checkpoint) {
 }
 let last = performance.now(), MANUAL = false;
 function tick(dt) {
+  updateHaunting(dt);
   updateDusk(dt);
-  SND.atmosphere();
+  SND.atmosphere(haunt);
   if (G.mode !== 'title') updateGame(dt); else { G.time += dt; updateBin(dt); updateParticles(dt); }
   if (binStage) updateKiln(dt);
   updateCam(dt);
