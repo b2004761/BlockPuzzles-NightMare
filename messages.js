@@ -71,6 +71,8 @@ const blockPuzzleMessages = {
     "bin.skip": "スキップ"
   },
   "en": {
+    "settings.fullscreen": "Fullscreen",
+    "settings.musicVolume": "Music volume",
     "settings.quality": "Graphics",
     "quality.auto": "Auto",
     "quality.high": "High",
@@ -147,6 +149,8 @@ const blockPuzzleMessages = {
     "bin.skip": "Skip"
   },
   "vi": {
+    "settings.fullscreen": "Toàn màn hình",
+    "settings.musicVolume": "Âm lượng nhạc",
     "settings.quality": "Đồ họa",
     "quality.auto": "Tự động",
     "quality.high": "Cao",

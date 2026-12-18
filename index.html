@@ -207,6 +207,8 @@ nav button.nudge{animation:nudge .9s ease-in-out infinite;border-color:#ff8a5c;c
 @media(max-width:350px){.effects-options span{font-size:13px;gap:2px}.effects-options canvas{width:27px;height:27px}}
 .language-setting{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:14px;font-size:14px;color:var(--ink2)}
 .language-setting select{max-width:75%;min-height:32px;padding:2px 6px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:inherit;font:inherit}
+.display-setting{margin-top:10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);padding:6px 12px;color:var(--ink2);font-weight:700}
+.display-setting[hidden]{display:none}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #79549c;outline-offset:3px}
 @media(hover:hover){nav button:hover,.secondary:hover{filter:brightness(.96)}.primary:hover{filter:brightness(1.06)}}
 .creator-link{display:inline-block;margin-top:10px;color:#8a5a3a;font-size:12px;font-weight:700;text-decoration:none}
@@ -308,6 +310,8 @@ html:lang(zh){font-family:system-ui,sans-serif}
   <label class="language-setting"><span data-i18n="settings.quality">Graphics</span><select data-quality>
     <option value="auto" data-i18n="quality.auto">Auto</option><option value="high" data-i18n="quality.high">High</option><option value="low" data-i18n="quality.low">Low</option>
   </select></label>
+  <button class="display-setting" data-fullscreen data-i18n="settings.fullscreen" aria-pressed="false" hidden>Fullscreen</button>
+  <label class="language-setting"><span data-i18n="settings.musicVolume">Music volume</span><input type="range" min="0" max="100" data-music-volume><output data-music-value></output></label>
   <label class="nightmare-strength"><span data-i18n="settings.strength">Intensity</span><input type="range" min="0" max="100" step="5" data-strength><output data-strength-value></output></label>
   <label class="language-setting">
     <span data-i18n="settings.language">Language</span>
@@ -364,6 +368,8 @@ html:lang(zh){font-family:system-ui,sans-serif}
   <label class="language-setting"><span data-i18n="settings.quality">Graphics</span><select data-quality>
     <option value="auto" data-i18n="quality.auto">Auto</option><option value="high" data-i18n="quality.high">High</option><option value="low" data-i18n="quality.low">Low</option>
   </select></label>
+  <button class="display-setting" data-fullscreen data-i18n="settings.fullscreen" aria-pressed="false" hidden>Fullscreen</button>
+  <label class="language-setting"><span data-i18n="settings.musicVolume">Music volume</span><input type="range" min="0" max="100" data-music-volume><output data-music-value></output></label>
   <label class="nightmare-strength"><span data-i18n="settings.strength">Intensity</span><input type="range" min="0" max="100" step="5" data-strength><output data-strength-value></output></label>
   <label class="language-setting">
     <span data-i18n="settings.language">Language</span>
@@ -834,6 +840,22 @@ let renderer = null;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch (e) { renderer = null; }
 if (!renderer) { gameText.bind($('#hint'), 'no3d'); return; }
 MAX_ANISO = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4;
+const fullscreenButtons = [...document.querySelectorAll('[data-fullscreen]')];
+function syncFullscreen() {
+  for (const button of fullscreenButtons) button.setAttribute('aria-pressed', String(!!document.fullscreenElement));
+}
+for (const button of fullscreenButtons) {
+  button.hidden = !document.fullscreenEnabled || !document.documentElement.requestFullscreen;
+  button.addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch { /* The browser may decline fullscreen. */ }
+    syncFullscreen();
+  });
+}
+document.addEventListener('fullscreenchange', syncFullscreen);
+syncFullscreen();
 let quality = 'auto', autoRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 try {
   const saved = localStorage.getItem('bp.graphics');
@@ -7195,6 +7217,22 @@ const SND = (() => {
     const BPM = 64, BEAT = 60 / BPM, BAR = BEAT * 4;
     const track = new Audio('Gi%E1%BA%A5c%20M%C6%A1%20C%E1%BB%A7a%20Em%20(Suy%20Version).mp3');
     track.loop = true; track.preload = 'auto'; track.volume = 0.24; track.muted = !on;
+    let volume = 1;
+    try {
+      const saved = localStorage.getItem('bp.musicVolume');
+      if (saved !== null && Number.isFinite(Number(saved))) volume = clamp(Number(saved), 0, 1);
+    } catch {}
+    function syncVolume() {
+      track.volume = .24 * volume;
+      for (const input of document.querySelectorAll('[data-music-volume]')) input.value = String(Math.round(volume * 100));
+      for (const output of document.querySelectorAll('[data-music-value]')) output.value = Math.round(volume * 100) + '%';
+    }
+    syncVolume();
+    for (const input of document.querySelectorAll('[data-music-volume]')) input.addEventListener('input', () => {
+      volume = Number(input.value) / 100;
+      syncVolume();
+      try { localStorage.setItem('bp.musicVolume', String(volume)); } catch {}
+    });
     let trackFailed = false;
     const CH = {
       Db9: { b: [37, 49], v: [53, 56, 60, 63], m: [65, 68, 72, 73, 75, 77, 80] },
@@ -7212,7 +7250,7 @@ const SND = (() => {
       if (firstPass.length) return firstPass.shift();
       const opts = ['A', 'B', 'C', 'D'].filter(s => s !== secName); return opts[(Math.random() * opts.length) | 0];
     }
-    function n(m, t, v, d) { PIANO.play(m, t + R(-0.012, 0.012), v * R(0.86, 1.08), d, musicIn); }
+    function n(m, t, v, d) { if (volume > 0) PIANO.play(m, t + R(-0.012, 0.012), v * R(0.86, 1.08) * volume, d, musicIn); }
     function bar(t0) {
       if (!secName || secBar >= 4) { secName = pickSection(); secBar = 0; }
       const ch = CH[SEC[secName][secBar]], end = BAR + 0.35; secBar++;
@@ -7273,8 +7311,9 @@ const SND = (() => {
     function current() { const t = ctx ? ctx.currentTime : 0; let c = bars.length ? bars[0].ch : CH.Db9; for (const b of bars) if (b.t <= t) c = b.ch; return c; }
     function chord(kind) { // a soft chord in the current harmony
       if (!ctx || !PIANO.ok) return false; const ch = current(), t = ctx.currentTime + 0.01;
-      if (kind === 'full') { PIANO.play(ch.b[1], t, 0.5, 2.4, musicIn); ch.v.forEach((m, i) => PIANO.play(m + 12, t + 0.05 + i * 0.045, 0.42, 2.4, musicIn)); PIANO.play(ch.m[ch.m.length - 1], t + 0.3, 0.38, 2.2, musicIn); }
-      else ch.v.slice(1).forEach((m, i) => PIANO.play(m + 12, t + i * 0.035, 0.36, 1.6, musicIn));
+      if (volume <= 0) return true;
+      if (kind === 'full') { PIANO.play(ch.b[1], t, 0.5 * volume, 2.4, musicIn); ch.v.forEach((m, i) => PIANO.play(m + 12, t + 0.05 + i * 0.045, 0.42 * volume, 2.4, musicIn)); PIANO.play(ch.m[ch.m.length - 1], t + 0.3, 0.38 * volume, 2.2, musicIn); }
+      else ch.v.slice(1).forEach((m, i) => PIANO.play(m + 12, t + i * 0.035, 0.36 * volume, 1.6, musicIn));
       return true;
     }
     return { start, ready() { if (playing) tick(); }, chord, setEnabled, resume, suspend, _bar: bar, get playing() { return playing; } };
