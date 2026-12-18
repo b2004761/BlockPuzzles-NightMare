@@ -71,6 +71,10 @@ const blockPuzzleMessages = {
     "bin.skip": "スキップ"
   },
   "en": {
+    "settings.quality": "Graphics",
+    "quality.auto": "Auto",
+    "quality.high": "High",
+    "quality.low": "Low",
     "settings.strength": "Intensity",
     "settings.nightmare": "Nightmare mode",
     "game.title": "Block Puzzle",
@@ -143,6 +147,10 @@ const blockPuzzleMessages = {
     "bin.skip": "Skip"
   },
   "vi": {
+    "settings.quality": "Đồ họa",
+    "quality.auto": "Tự động",
+    "quality.high": "Cao",
+    "quality.low": "Thấp",
     "settings.strength": "Cường độ",
     "settings.nightmare": "Chế độ ác mộng",
     "game.title": "Xếp hình khối",

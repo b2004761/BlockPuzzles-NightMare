@@ -153,6 +153,11 @@ body.cinema footer>*{visibility:hidden}
 #titleDlg{background:linear-gradient(#ffffff00 30%,#fff4e255)}
 .title-card{padding-top:18px}
 .big-logo{width:150px;height:120px;display:block;margin:0 auto 2px;filter:drop-shadow(0 6px 6px #b86a3a33)}
+@media(prefers-reduced-motion:no-preference){
+  #titleDlg.open .big-logo{animation:logoFloat 4s ease-in-out infinite}
+  .primary,.secondary{transition:filter .16s ease,transform .16s ease}
+  @keyframes logoFloat{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-5px) rotate(1deg)}}
+}
 .title-name{font-size:34px!important;margin-bottom:22px!important}
 .card button[hidden]{display:none}
 .pick-card h2{margin-bottom:14px}
@@ -202,6 +207,8 @@ nav button.nudge{animation:nudge .9s ease-in-out infinite;border-color:#ff8a5c;c
 @media(max-width:350px){.effects-options span{font-size:13px;gap:2px}.effects-options canvas{width:27px;height:27px}}
 .language-setting{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:14px;font-size:14px;color:var(--ink2)}
 .language-setting select{max-width:75%;min-height:32px;padding:2px 6px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:inherit;font:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #79549c;outline-offset:3px}
+@media(hover:hover){nav button:hover,.secondary:hover{filter:brightness(.96)}.primary:hover{filter:brightness(1.06)}}
 .creator-link{display:inline-block;margin-top:10px;color:#8a5a3a;font-size:12px;font-weight:700;text-decoration:none}
 .creator-link:hover{text-decoration:underline}
 .creator-link:focus-visible{outline:2px solid #276fb1;outline-offset:3px;border-radius:3px}
@@ -298,6 +305,9 @@ html:lang(zh){font-family:system-ui,sans-serif}
   <button class="secondary" id="replayBtn" hidden data-i18n="replay">Replay a level</button>
   <button class="secondary" id="downBtn" hidden data-i18n="bin.down">Go down into the bin</button>
   <label class="nightmare-setting"><input type="checkbox" data-nightmare><span data-i18n="settings.nightmare">Nightmare mode</span></label>
+  <label class="language-setting"><span data-i18n="settings.quality">Graphics</span><select data-quality>
+    <option value="auto" data-i18n="quality.auto">Auto</option><option value="high" data-i18n="quality.high">High</option><option value="low" data-i18n="quality.low">Low</option>
+  </select></label>
   <label class="nightmare-strength"><span data-i18n="settings.strength">Intensity</span><input type="range" min="0" max="100" step="5" data-strength><output data-strength-value></output></label>
   <label class="language-setting">
     <span data-i18n="settings.language">Language</span>
@@ -351,6 +361,9 @@ html:lang(zh){font-family:system-ui,sans-serif}
     </div>
   </fieldset>
   <label class="nightmare-setting"><input type="checkbox" data-nightmare><span data-i18n="settings.nightmare">Nightmare mode</span></label>
+  <label class="language-setting"><span data-i18n="settings.quality">Graphics</span><select data-quality>
+    <option value="auto" data-i18n="quality.auto">Auto</option><option value="high" data-i18n="quality.high">High</option><option value="low" data-i18n="quality.low">Low</option>
+  </select></label>
   <label class="nightmare-strength"><span data-i18n="settings.strength">Intensity</span><input type="range" min="0" max="100" step="5" data-strength><output data-strength-value></output></label>
   <label class="language-setting">
     <span data-i18n="settings.language">Language</span>
@@ -821,6 +834,41 @@ let renderer = null;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' }); } catch (e) { renderer = null; }
 if (!renderer) { gameText.bind($('#hint'), 'no3d'); return; }
 MAX_ANISO = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 4;
+let quality = 'auto', autoRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+try {
+  const saved = localStorage.getItem('bp.graphics');
+  if (['auto', 'high', 'low'].includes(saved)) quality = saved;
+} catch {}
+function renderRatio() {
+  const native = Math.min(window.devicePixelRatio || 1, 2);
+  return quality === 'high' ? native : quality === 'low' ? Math.min(native, 1) : Math.min(native, autoRatio);
+}
+function applyRenderRatio() {
+  const ratio = renderRatio();
+  if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio);
+}
+for (const select of document.querySelectorAll('[data-quality]')) {
+  select.value = quality;
+  select.addEventListener('change', () => {
+    quality = select.value;
+    for (const other of document.querySelectorAll('[data-quality]')) other.value = quality;
+    try { localStorage.setItem('bp.graphics', quality); } catch {}
+    applyRenderRatio();
+  });
+}
+let qualitySeconds = 0, qualityFrames = 0, qualityCooldown = 8;
+function sampleRenderRate(seconds) {
+  if (quality !== 'auto' || document.hidden || G.paused || seconds <= 0 || seconds > .2) return;
+  qualitySeconds += seconds; qualityFrames++; qualityCooldown -= seconds;
+  if (qualitySeconds < 4) return;
+  const fps = qualityFrames / qualitySeconds;
+  if (qualityCooldown <= 0) {
+    const max = Math.min(window.devicePixelRatio || 1, 2), min = Math.min(max, 1);
+    const next = fps < 42 ? Math.max(min, autoRatio - .25) : fps > 57 ? Math.min(max, autoRatio + .25) : autoRatio;
+    if (next !== autoRatio) { autoRatio = next; applyRenderRatio(); qualityCooldown = 12; }
+  }
+  qualitySeconds = 0; qualityFrames = 0;
+}
 const HORIZON = new THREE.Color('#e9dff0'), ZENITH = new THREE.Color('#918ec2');
 renderer.setClearColor(HORIZON, 1);
 const scene = new THREE.Scene();
@@ -864,20 +912,33 @@ for (const input of document.querySelectorAll('[data-strength]')) input.addEvent
   try { localStorage.setItem('bp.nightmareStrength', String(strength)); } catch {}
 });
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-let dusk = 0, duskLabel = -1, nightDusk = 0, haunt = 0;
+let dusk = 0, nightDusk = 0, haunt = 0, duskSettled = false;
 let seenParts = null;
 let heartWait = 0, heartAge = 1;
+let hauntedClass = false, lastPulse = -1, lastDusk = -1;
+function stageValue(name, value, previous) {
+  const rounded = Math.round(value * 1000) / 1000;
+  if (rounded !== previous) stageEl.style.setProperty(name, String(rounded));
+  return rounded;
+}
 function updateHaunting(dt) {
-  const parts = new Set(G.pieces.filter(p => p.isPart));
-  if (seenParts && G.mode !== 'title') {
-    for (const p of parts) if (!seenParts.has(p)) {
-      haunt = Math.max(haunt, nightmare ? strength : .4);
-      break;
-    }
+  let count = 0, changed = false, added = false;
+  for (const p of G.pieces) {
+    if (!p.isPart) continue;
+    count++;
+    if (!seenParts || !seenParts.has(p)) { changed = true; added = true; }
   }
-  seenParts = parts;
+  if (!seenParts || changed || count !== seenParts.size) {
+    if (seenParts && added && G.mode !== 'title') haunt = Math.max(haunt, nightmare ? strength : .4);
+    seenParts = new Set();
+    for (const p of G.pieces) if (p.isPart) seenParts.add(p);
+  }
   haunt = Math.max(0, haunt - dt / 9);
-  document.body.classList.toggle('haunted', haunt > .08);
+  const active = haunt > .08;
+  if (active !== hauntedClass) {
+    hauntedClass = active;
+    document.body.classList.toggle('haunted', active);
+  }
   if (haunt > .08 && G.mode !== 'title') {
     heartWait -= dt;
     heartAge += dt;
@@ -887,17 +948,21 @@ function updateHaunting(dt) {
       heartWait = 60 / (68 + 76 * haunt);
     }
     const pulse = Math.exp(-heartAge * 15) + (heartAge > .16 ? .65 * Math.exp(-(heartAge - .16) * 18) : 0);
-    stageEl.style.setProperty('--pulse', String(pulse * haunt));
+    lastPulse = stageValue('--pulse', pulse * haunt, lastPulse);
   } else {
     heartWait = 0; heartAge = 1;
-    stageEl.style.setProperty('--pulse', '0');
+    lastPulse = stageValue('--pulse', 0, lastPulse);
   }
 }
 function updateDusk(dt) {
   const target = haunt;
   dusk += (target - dusk) * (1 - Math.exp(-dt * .35));
   nightDusk += ((nightmare ? haunt : 0) - nightDusk) * (1 - Math.exp(-dt * .35));
-  stageEl.style.setProperty('--dusk', String(.08 + dusk * .84));
+  if (target === 0 && dusk < .0005) dusk = 0;
+  if (nightDusk < .0005) nightDusk = 0;
+  lastDusk = stageValue('--dusk', .08 + dusk * .84, lastDusk);
+  if (dusk === 0 && nightDusk === 0 && target === 0 && duskSettled) return;
+  duskSettled = dusk === 0 && nightDusk === 0 && target === 0;
   hemi.color.copy(duskLight.sky).lerp(duskLight.lateSky, dusk);
   hemi.groundColor.copy(duskLight.ground).lerp(duskLight.lateGround, dusk);
   sun.color.copy(duskLight.sun).lerp(duskLight.lateSun, dusk);
@@ -2057,9 +2122,14 @@ function fitCamera(points, elev, fov, aspect, margin) {
   return { pos: target.clone().addScaledVector(dir, dist), target: target.clone(), fov };
 }
 let camCur = { pos: V3(0, 10, 10), target: V3(), fov: 30 };
+let projectionFov = -1, projectionAspect = -1;
 function setCam(pose) { camCur = { pos: pose.pos.clone(), target: pose.target.clone(), fov: pose.fov }; applyCam(); }
 function applyCam() {
-  camera.position.copy(camCur.pos); camera.lookAt(camCur.target); camera.fov = camCur.fov; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  camera.position.copy(camCur.pos); camera.lookAt(camCur.target);
+  if (projectionFov !== camCur.fov || projectionAspect !== camera.aspect) {
+    camera.fov = projectionFov = camCur.fov; projectionAspect = camera.aspect; camera.updateProjectionMatrix();
+  }
+  camera.updateMatrixWorld();
   sky.position.copy(camera.position);
 }
 function camMove(to, dur, ease = smoother) { G.camFrom = { pos: camCur.pos.clone(), target: camCur.target.clone(), fov: camCur.fov }; G.camTo = to; G.camT = 0; G.camDur = dur; G.camEase = ease; }
@@ -2072,7 +2142,7 @@ function updateCam(dt) {
 }
 function resize() {
   const w = Math.max(1, stageEl.clientWidth), h = Math.max(1, stageEl.clientHeight);
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(w, h, false);
+  applyRenderRatio(); renderer.setSize(w, h, false);
   camera.aspect = w / h;
   if (G.pieces.length && !BINW?.entering) {
     computeLayout(false); BIN.root.position.set(BIN.tgt.x, 0, BIN.tgt.z);
@@ -8565,7 +8635,7 @@ function tick(dt) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  let dt = (now - last) / 1000; last = now; if (!(dt > 0)) dt = 0; if (dt > 0.05) dt = 0.05;
+  let dt = (now - last) / 1000; last = now; sampleRenderRate(dt); if (!(dt > 0)) dt = 0; if (dt > 0.05) dt = 0.05;
   if (lost || MANUAL) return;
   if (!G.paused) tick(dt);
   renderer.render(scene, camera);
