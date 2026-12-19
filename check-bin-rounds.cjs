@@ -12,12 +12,12 @@ function section(source, from, to) {
   assert(a>=0 && b>a, 'Missing game section '+from);
   return source.slice(a,b);
 }
-const {round, count, cuts, key} = vm.runInNewContext([
+const {round, count, cuts, key, setRun} = vm.runInNewContext([
   host.match(/const DIRS4 = .*?;/)[0],
   section(host,'function normCells(', 'function partition('),
   section(host,'function splitBySeam(', 'function solverUnit('),
   section(bin,'const BIN_ROUNDS_RAW', 'function rescueAnswer('),
-  '({round:rescuePuzzle,count:binRoundLines().length,cuts:cutOptions,key:cellKey})'
+  '({round:rescuePuzzle,count:binRoundLines().length,cuts:cutOptions,key:cellKey,setRun:setBinRun})'
 ].join('\n'),{PALETTE:Array(12)});
 
 function verifyPlan(p) {
@@ -139,16 +139,26 @@ function solutions(p) {
   choose(0,p.cuts);
   return found;
 }
-const failures=[], totals={};
+// Every run gets its own order and orientation of the same rounds. Seed 0 is the original order; the others are runs.
+// Pass --seeds=1,2,3 for your own. Rounds are checked in the order and orientation that run would meet them.
+const arg=process.argv.find(a=>a.startsWith('--seeds='));
+const seeds=arg?arg.slice(8).split(',').map(Number):[0,1,0xC0FFEE,0xDEADBEEF];
 const end=count+7*(count-4);
-for(let t=1;t<=end;t++) {
-  try {
-    const p=round(t);
-    assert.equal(p.T,t);
-    verifyPlan(p);
-    if(t<=count || process.argv.includes('--all')) assert.equal(solutions(p),1,'expected exactly one solution');
-    if(t<=count) totals[p.cuts]=(totals[p.cuts]||0)+1;
-  } catch(e) {failures.push([t,e.message]);}
+let bad=0;
+for(const seed of seeds) {
+  setRun(seed);
+  const failures=[], totals={}, order=[];
+  for(let t=1;t<=end;t++) {
+    try {
+      const p=round(t);
+      assert.equal(p.T,t);
+      verifyPlan(p);
+      if(t<=count || process.argv.includes('--all')) assert.equal(solutions(p),1,'expected exactly one solution');
+      if(t<=count) totals[p.cuts]=(totals[p.cuts]||0)+1;
+      if(t<=count) order.push(p.bodies.length+'/'+p.n);
+    } catch(e) {failures.push([t,e.message]);}
+  }
+  if(failures.length) { console.error('seed',seed,failures);bad=1; }
+  else console.log('seed',seed,'unique layouts:',process.argv.includes('--all')?end:count,'valid hints:',end,'by cut count:',totals,'first rounds (bodies/size):',order.slice(0,12).join(' '));
 }
-if(failures.length) { console.error(failures);process.exitCode=1; }
-else console.log('Unique layouts:',process.argv.includes('--all')?end:count,'Valid hints:',end,'Base rounds by cut count:',totals);
+process.exitCode=bad;

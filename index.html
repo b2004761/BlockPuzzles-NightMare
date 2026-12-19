@@ -253,6 +253,21 @@ html:lang(zh){font-family:system-ui,sans-serif}
 @media (max-width:319px){ .brand h1{display:none} }
 #titleDlg .card,#pauseDlg .card{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;overscroll-behavior:contain}
 @media(max-height:500px){#skipKiln{right:10px;bottom:9px}}
+/* dread director: the vignette closes in, the grain thickens, and a cut pulls the bars in */
+#dread{position:absolute;inset:0;pointer-events:none;z-index:1;overflow:hidden;--dread:0;--tens:0;--hit:0;--cine:0}
+#dread i,#dread b{position:absolute;display:block}
+#dread i{inset:0}
+#dread .vig{background:radial-gradient(ellipse at 50% 46%,transparent calc(66% - var(--tens)*34%),rgba(12,2,10,calc(var(--dread)*.3 + var(--tens)*.5)) 100%)}
+#dread .wash{background:rgba(110,10,22,calc(var(--hit)*.14 + var(--tens)*.04))}
+#dread .blood{background:radial-gradient(ellipse at 50% 50%,transparent 34%,rgba(160,8,22,calc(var(--hit)*.6)) 100%)}
+#dread .grain{inset:-12%;opacity:calc(var(--dread)*.2 + var(--tens)*.12);mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1.6 -.2'/></filter><rect width='160' height='160' filter='url(%23n)'/></svg>");
+  animation:dreadGrain .45s steps(1) infinite}
+#dread .bar{left:0;right:0;height:calc(var(--cine)*8.5%);background:#07020a;box-shadow:0 0 18px 6px #07020acc}
+#dread .bar.t{top:0}
+#dread .bar.b{bottom:0}
+@keyframes dreadGrain{0%{transform:translate(0,0)}20%{transform:translate(-3%,2%)}40%{transform:translate(2%,-3%)}60%{transform:translate(-2%,-1%)}80%{transform:translate(3%,3%)}}
+@media(prefers-reduced-motion:reduce){#dread .grain{animation:none}}
 </style>
 </head>
 <body>
@@ -465,13 +480,24 @@ function hash32(n) { n = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b); n ^= n >>>
 function shuffled(arr, r) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 const rand = (a, b) => a + Math.random() * (b - a);
 const DIRS4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+// what the dread director hands to the camera, the lights and the faces (see section 24)
+var DREAD_FX = { on: false, cam: false, base: 0, dim: 0, red: 0, flick: 1, x: 0, y: 0, z: 0, roll: 0, fov: 1 };
 
 /* ---------- 1. puzzle data ---------- */
 const PUZZLES = window.__PUZZLES__;
+// One seed per save. Every level is a function of (RUN, level): identical after a reload, different from one run to the next.
+const RUN = (() => {
+  let s = 0;
+  try { s = parseInt(localStorage.getItem('bp.run'), 10) >>> 0; } catch (e) { }
+  if (!s) { s = ((Math.random() * 4294967296) >>> 0) || 1; try { localStorage.setItem('bp.run', String(s)); } catch (e) { } }
+  return s;
+})();
+// Replaying a cleared level gives a fresh variation that stays put until the page is closed.
+const SESSION_SALT = ((Math.random() * 4294967296) >>> 0) || 1;
 const TIERS = [{ n: 4, k: 3, left: 2 }, { n: 4, k: 4, left: 2 }, { n: 5, k: 4, left: 2 }, { n: 5, k: 5, left: 3 }, { n: 6, k: 6, left: 3 }, { n: 7, k: 7, left: 4 }];
 const RAMP = [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5];
 const POST_W = [0.05, 0.07, 0.16, 0.2, 0.24, 0.28];
-const SET_ORDER = TIERS.map((_, t) => shuffled([0, 1, 2, 3, 4, 5, 6, 7], rngFrom(hash32(t * 101 + 7))));
+const SET_ORDER = TIERS.map((_, t) => shuffled([0, 1, 2, 3, 4, 5, 6, 7], rngFrom(hash32(t * 101 + 7 + RUN))));
 const MAX_EXTENT = 5;
 
 function decode(form, t) {
@@ -499,17 +525,20 @@ function outlineLoops(cells) {
 }
 function tierOf(L) {
   if (L <= RAMP.length) return RAMP[L - 1];
-  const r = rngFrom(hash32(L * 7919 + 13))(); let acc = 0;
+  const r = rngFrom(hash32(L * 7919 + 13 + RUN))(); let acc = 0;
   for (let i = 0; i < POST_W.length; i++) { acc += POST_W[i]; if (r < acc) return i; }
   return 5;
 }
 function cutsFor(L, tier) { if (L <= 1) return 0; return tier >= 4 ? 2 : 1; }
-function levelSpec(L) {
+function levelSpec(L, salt = 0) {
   const tier = tierOf(L); let idx = 0;
   if (L <= RAMP.length) idx = RAMP.slice(0, L - 1).filter(x => x === tier).length;
   else { idx = 3; for (let l = RAMP.length + 1; l < L; l++) if (tierOf(l) === tier) idx++; }
-  const seed = hash32(L * 977 + 3), cuts = cutsFor(L, tier);
-  if (idx < 8) return { L, tier, cuts, src: 'data', set: SET_ORDER[tier][idx], t: rngFrom(seed)() * 8 | 0, seed };
+  const seed = hash32(L * 977 + 3 + RUN + salt * 31), cuts = cutsFor(L, tier);
+  // The first three visits to a tier are hand-checked sets (any of the eight, in any turn or mirror). Later on a set is only
+  // sometimes drawn from them; every other level is generated from the run's seed, so a long game keeps meeting new boards.
+  const handmade = idx < 3 || (idx < 8 && rngFrom(seed ^ 0x9e3779b1)() < 0.45);
+  if (handmade) return { L, tier, cuts, src: 'data', set: SET_ORDER[tier][(idx + (salt ? 3 + salt % 5 : 0)) % 8], t: rngFrom(seed)() * 8 | 0, seed };
   return { L, tier, cuts, src: 'gen', seed };
 }
 function normCells(cells) {
@@ -803,15 +832,40 @@ function withCuts(base, need, r) {
   }
   return null;
 }
+// An exact check that a plan really tiles the board: every block goes down whole, or as the part its seam leaves
+// (`keep` is keyed by the side of the seam, as the hints read it), and nothing overlaps or hangs over the edge.
+function planTiles(puz) {
+  const n = puz.n, seen = new Uint8Array(n * n); let used = 0, cuts = 0;
+  const put = (cells, pos) => {
+    for (const [u, v] of cells) { const x = pos.x + u, y = pos.y + v; if (x < 0 || y < 0 || x >= n || y >= n || seen[y * n + x]) return false; seen[y * n + x] = 1; used++; }
+    return true;
+  };
+  for (const q of puz.pieces) {
+    if (q.mod) {
+      cuts++;
+      const parts = partsFor(q.cells, q.mod.seam.axis, q.mod.seam.k);
+      for (const side in q.mod.keep) { const pt = parts.find(x => x.side === +side); if (!pt || !put(pt.cells, q.mod.keep[side])) return false; }
+    } else if (q.sol && !put(q.cells, q.sol)) return false;
+  }
+  return used === n * n && cuts <= (puz.cuts || 0);
+}
 function buildPuzzle(spec) {
   const toBase = puz => ({ n: puz.n, pieces: puz.pieces.map(q => ({ cells: q.cells, w: q.w, h: q.h, sol: q.sols[0] || null })) });
-  const base = toBase(spec.src === 'data' ? dataPuzzle(spec) : generatePuzzle(spec));
   const need = spec.cuts || 0;
-  if (!need) return { n: base.n, pieces: base.pieces, cuts: 0 };
-  const r = rngFrom(spec.seed ^ 0x2c1b3c6d);
-  let res = withCuts(base, need, r);
-  for (let s = 1; !res && s < 8; s++) res = withCuts(toBase(generatePuzzle({ tier: spec.tier, seed: hash32(spec.seed + s * 7919) })), need, r);
-  return res || { n: base.n, pieces: base.pieces, cuts: need };
+  // Every candidate is proved before the player sees it; a board that fails is replaced by another from the same level seed.
+  const attempt = sp => {
+    const base = toBase(sp.src === 'data' ? dataPuzzle(sp) : generatePuzzle(sp));
+    if (!need) { const res = { n: base.n, pieces: base.pieces, cuts: 0 }; return planTiles(res) ? res : null; }
+    const r = rngFrom(sp.seed ^ 0x2c1b3c6d);
+    let res = withCuts(base, need, r);
+    for (let s = 1; !res && s < 8; s++) res = withCuts(toBase(generatePuzzle({ tier: sp.tier, seed: hash32(sp.seed + s * 7919) })), need, r);
+    return res && planTiles(res) ? res : null;
+  };
+  let res = attempt(spec);
+  for (let s = 1; !res && s < 12; s++) res = attempt({ ...spec, src: 'gen', seed: hash32(spec.seed + s * 104729) });
+  if (res) return res;
+  const base = toBase(dataPuzzle({ tier: spec.tier, set: 0, t: 0 })); // cannot happen
+  return { n: base.n, pieces: base.pieces, cuts: 0 };
 }
 
 
@@ -976,6 +1030,7 @@ function updateHaunting(dt) {
     lastPulse = stageValue('--pulse', 0, lastPulse);
   }
 }
+const DREAD_TINT = { hemi: new THREE.Color(0x7a2a3c), sun: new THREE.Color(0xc43a4a), sky: new THREE.Color(0x4a2a58) };
 function updateDusk(dt) {
   const target = haunt;
   dusk += (target - dusk) * (1 - Math.exp(-dt * .35));
@@ -983,8 +1038,9 @@ function updateDusk(dt) {
   if (target === 0 && dusk < .0005) dusk = 0;
   if (nightDusk < .0005) nightDusk = 0;
   lastDusk = stageValue('--dusk', .08 + dusk * .84, lastDusk);
-  if (dusk === 0 && nightDusk === 0 && target === 0 && duskSettled) return;
-  duskSettled = dusk === 0 && nightDusk === 0 && target === 0;
+  const idle = dusk === 0 && nightDusk === 0 && target === 0 && !DREAD_FX.on;
+  if (idle && duskSettled) return;
+  duskSettled = idle;
   hemi.color.copy(duskLight.sky).lerp(duskLight.lateSky, dusk);
   hemi.groundColor.copy(duskLight.ground).lerp(duskLight.lateGround, dusk);
   sun.color.copy(duskLight.sun).lerp(duskLight.lateSun, dusk);
@@ -994,6 +1050,15 @@ function updateDusk(dt) {
   sun.intensity = .62 - dusk * .24 - nightDusk * .12;
   rim.intensity = .25 + dusk * .1 - drift;
   sky.material.color.copy(duskLight.white).lerp(duskLight.night, nightDusk * .7);
+  const fx = DREAD_FX; // every value above is assigned afresh each frame, so scaling it here never builds up
+  if (fx.on) {
+    hemi.color.lerp(DREAD_TINT.hemi, clamp(fx.red * .5 + fx.dim * .2));
+    sun.color.lerp(DREAD_TINT.sun, clamp(fx.red * .6));
+    hemi.intensity *= (1 - fx.dim * .3) * fx.flick;
+    sun.intensity *= (1 - fx.dim * .35) * fx.flick;
+    rim.intensity *= 1 - fx.dim * .2;
+    sky.material.color.lerp(DREAD_TINT.sky, clamp(fx.dim * .45 + fx.red * .2));
+  }
 }
 
 // sky dome (vertex colours) — follows the camera
@@ -2147,9 +2212,14 @@ let camCur = { pos: V3(0, 10, 10), target: V3(), fov: 30 };
 let projectionFov = -1, projectionAspect = -1;
 function setCam(pose) { camCur = { pos: pose.pos.clone(), target: pose.target.clone(), fov: pose.fov }; applyCam(); }
 function applyCam() {
-  camera.position.copy(camCur.pos); camera.lookAt(camCur.target);
-  if (projectionFov !== camCur.fov || projectionAspect !== camera.aspect) {
-    camera.fov = projectionFov = camCur.fov; projectionAspect = camera.aspect; camera.updateProjectionMatrix();
+  const dc = DREAD_FX, shaken = dc.cam; // a tremor, a slow lean and a closing-in that only the dread director asks for
+  camera.position.copy(camCur.pos);
+  if (shaken) { camera.position.x += dc.x; camera.position.y += dc.y; camera.position.z += dc.z; }
+  camera.lookAt(camCur.target);
+  if (shaken && dc.roll) camera.rotateZ(dc.roll);
+  const fovNow = shaken ? camCur.fov * dc.fov : camCur.fov;
+  if (projectionFov !== fovNow || projectionAspect !== camera.aspect) {
+    camera.fov = projectionFov = fovNow; projectionAspect = camera.aspect; camera.updateProjectionMatrix();
   }
   camera.updateMatrixWorld();
   sky.position.copy(camera.position);
@@ -2934,7 +3004,7 @@ function clearPieces() {
 }
 function setupLevel(L) {
   clearPieces(); clearPuddles();
-  G.level = L; G.spec = levelSpec(L); const puz = buildPuzzle(G.spec); G.N = puz.n;
+  G.level = L; G.spec = levelSpec(L, L < G.frontier ? SESSION_SALT : 0); const puz = buildPuzzle(G.spec); G.N = puz.n;
   G.cutsTotal = G.cutsLeft = puz.cuts || 0;
   const r = rngFrom(G.spec.seed ^ 0x5bd1e995);
   const c0 = Math.floor(r() * PALETTE.length); const colors = PALETTE.map((_, i) => (c0 + i * 5) % PALETTE.length);
@@ -3280,7 +3350,7 @@ function twitch(p, dt) { // a severed piece still jerks now and then
   p.twA = Math.max(0, (p.twA || 0) - dt * 7);
   return Math.sin(p.twA * 18) * p.twA;
 }
-function baseRackMood(p) { if (p && p.doomed) return 'doomed'; if (G.rescue) return p && p.isPart ? 'hurt' : 'gloom'; if (p && p.isPart) return 'hurt'; const r = filled() / cellCount(); return r >= 0.45 ? 'anxious' : 'hope'; }
+function baseRackMood(p) { if (p && p.doomed) return 'doomed'; if (G.rescue) return p && p.isPart ? 'hurt' : 'gloom'; if (p && p.isPart) return 'hurt'; const r = filled() / cellCount(), b = DREAD_FX.base; return b > 0.55 ? 'watch' : (r >= 0.45 || b > 0.28) ? 'anxious' : 'hope'; }
 // has this block still got anywhere on the board: as it is, or (while cuts are left) as one of its halves
 function fitsSomewhere(cells, w, h, occ) {
   const n = G.N;
@@ -7316,7 +7386,16 @@ const SND = (() => {
       else ch.v.slice(1).forEach((m, i) => PIANO.play(m + 12, t + i * 0.035, 0.36 * volume, 1.6, musicIn));
       return true;
     }
-    return { start, ready() { if (playing) tick(); }, chord, setEnabled, resume, suspend, _bar: bar, get playing() { return playing; } };
+    // The track slows and sinks with the dread (pitch follows speed), and drops away in the breath before a cut.
+    let lastRate = 1, lastVol = -1;
+    function setDread(base, duck, bend) {
+      const rate = clamp(1 - 0.13 * base - 0.06 * bend, 0.8, 1);
+      try { track.preservesPitch = false; track.mozPreservesPitch = false; track.webkitPreservesPitch = false; } catch (e) { }
+      if (Math.abs(rate - lastRate) > 0.003) { try { track.playbackRate = rate; } catch (e) { } lastRate = rate; }
+      const v = 0.24 * volume * (1 - 0.82 * clamp(duck)) * (1 - 0.12 * base);
+      if (Math.abs(v - lastVol) > 0.003) { lastVol = v; track.volume = clamp(v); }
+    }
+    return { start, ready() { if (playing) tick(); }, chord, setEnabled, resume, suspend, setDread, _bar: bar, get playing() { return playing; } };
   })();
 
   /* --- the recorded scream: a real one, cleaned of the game noise it was recorded over --- */
@@ -7724,6 +7803,48 @@ const SND = (() => {
     tone('sine', 68, 43, t, .018, .115, .12 * v, { wet: .025 });
     tone('sine', 82, 49, t + .16, .014, .095, .08 * v, { wet: .025 });
   }
+  /* ---- the dread layers: a drone that deepens, a riser while a finger drags the seam, and the silences around a cut ---- */
+  let DR = null;
+  function dreadGraph() {
+    if (DR || !ctx) return DR;
+    const osc = (type, f) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; };
+    const gain = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
+    const bq = (type, f, q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; };
+    const mix = gain(1);
+    // drone: D-flat with a slightly sour D on top that only creeps in as the dread grows
+    const droneLP = bq('lowpass', 140, 0.7), drone = gain(0), trem = gain(0.85), clash = gain(0), sub = gain(0.9);
+    osc('sawtooth', 69.3).connect(droneLP); osc('sawtooth', 69.9).connect(droneLP);
+    osc('sine', 73.42).connect(clash); clash.connect(droneLP); droneLP.connect(drone);
+    osc('sine', 34.65).connect(sub); sub.connect(drone); drone.connect(trem); trem.connect(mix);
+    const lfoG = gain(0.15); osc('sine', 0.13).connect(lfoG); lfoG.connect(trem.gain);
+    // a thin high note you are not sure you hear, and a slow breath
+    const ghost = osc('sine', 3136), vibG = gain(9), ghostG = gain(0);
+    osc('sine', 5.2).connect(vibG); vibG.connect(ghost.frequency); ghost.connect(ghostG); ghostG.connect(mix);
+    const nsrc = ctx.createBufferSource(); nsrc.buffer = noiseBuf; nsrc.loop = true; nsrc.start();
+    const breathF = bq('bandpass', 520, 2.5), breathAM = gain(0.5), breath = gain(0), amG = gain(0.5);
+    nsrc.connect(breathF); breathF.connect(breathAM); breathAM.connect(breath); osc('sine', 0.2).connect(amG); amG.connect(breathAM.gain); breath.connect(mix);
+    // riser: a saw and a hiss that climb while the finger is down
+    const ro = osc('sawtooth', 160), roF = bq('lowpass', 500, 4), roG = gain(0); ro.connect(roF); roF.connect(roG); roG.connect(mix);
+    const rsrc = ctx.createBufferSource(); rsrc.buffer = noiseBuf; rsrc.loop = true; rsrc.start();
+    const rnF = bq('bandpass', 600, 3), rnG = gain(0); rsrc.connect(rnF); rnF.connect(rnG); rnG.connect(mix);
+    out(mix, 0, 0.28);
+    return DR = { drone, droneLP, clash, ghostG, breath, ro, roF, roG, rnF, rnG };
+  }
+  function dread(base, tens, quiet, rise) {
+    if (!ready()) return; const g = dreadGraph(); if (!g) return;
+    const t = now(), d = clamp(base * 0.72 + tens * 0.5), q = quiet ? 0.06 : 1, r = clamp(rise);
+    const set = (param, v, tc) => param.setTargetAtTime(v, t, tc);
+    set(g.drone.gain, 0.1 * Math.pow(d, 1.7) * q, quiet ? 0.05 : 0.9);
+    set(g.droneLP.frequency, 110 + 650 * d, 0.8);
+    set(g.clash.gain, 0.55 * clamp((d - 0.3) / 0.5), 1.2);
+    set(g.ghostG.gain, 0.0055 * clamp((d - 0.45) / 0.4) * q, 1.5);
+    set(g.breath.gain, 0.05 * clamp((d - 0.2) / 0.6) * q, 1.2);
+    set(g.ro.frequency, 150 + 760 * Math.pow(r, 1.4), 0.15);
+    set(g.roF.frequency, 380 + 2400 * r, 0.15);
+    set(g.roG.gain, 0.05 * Math.pow(r, 1.3) * (quiet ? 0.2 : 1), r ? 0.12 : 0.08);
+    set(g.rnF.frequency, 500 + 4200 * r, 0.15);
+    set(g.rnG.gain, 0.06 * Math.pow(r, 1.5) * (quiet ? 0.2 : 1), r ? 0.12 : 0.08);
+  }
   const api = {
     unlock, init, music: MUSIC, pumpBinAudio, atmosphere, heartbeat,
     get on() { return on; },
@@ -7967,6 +8088,55 @@ const SND = (() => {
       tone('sine', 150, 68, t, 0.002, 0.3, 0.55, { wet: 0.16 }); noise(t, 0.001, 0.13, 0.32, 'lowpass', 1500, 280, 0.8, { wet: 0.16 });
       tone('triangle', 1250, 1170, t + 0.004, 0.001, 0.14, 0.055, { wet: 0.22 }); tone('sine', 2480, 2390, t + 0.004, 0.001, 0.09, 0.028, { wet: 0.28 });
       for (let i = 0; i < 7; i++) noise(t + 0.03 + Math.random() * 0.28, 0.002, 0.05, 0.045, 'bandpass', 1800 + Math.random() * 2400, 0, 1.5, { wet: 0.1 });
+    },
+    dread, // continuous layers: drone, high ghost note, breath and the riser
+    dreadImpact(m = 1) { // each blade closing: a thump, a crack, a bright tick
+      if (!ready()) return; const t = now();
+      tone('sine', 110, 40, t, 0.003, 0.3, 0.42 * m, { wet: 0.2, glide: 0.26 });
+      noise(t, 0.001, 0.07, 0.2 * m, 'highpass', 2600, 6000, 0.8, { wet: 0.25 });
+      tone('triangle', 1480, 1100, t, 0.001, 0.16, 0.035 * m, { wet: 0.45 });
+    },
+    dreadHold(I = 1) { // the breath before the last cut: a hiss and a note climbing, then the room drops away
+      if (!ready()) return; const t = now();
+      noise(t, 0.75, 0.12, 0.1 * I, 'bandpass', 260, 4200, 1.3, { wet: 0.4 });
+      tone('sine', 240, 960, t, 0.7, 0.2, 0.035 * I, { wet: 0.4, glide: 0.8 });
+      tone('sine', 244, 972, t, 0.7, 0.2, 0.02 * I, { wet: 0.4, glide: 0.8 });
+    },
+    dreadSever(I = 1, base = 0) { // short and heavy, then a ringing that outlasts it
+      if (!ready()) return; const t = now() + 0.005;
+      tone('sine', 78, 26, t, 0.002, 1.1, 0.9 * I, { wet: 0.3, glide: 0.9 });
+      noise(t, 0.001, 0.14, 0.5 * I, 'bandpass', 3400, 800, 0.7, { wet: 0.3 });
+      tone('sawtooth', 240, 42, t, 0.004, 0.7, 0.07 * I, { lp: 420, wet: 0.3, glide: 0.6 });
+      tone('sine', 6200, 6130, t + 0.03, 0.06, 2.7, 0.012 * I * (0.5 + base), { wet: 0.55 });
+      tone('sine', 5870, 5810, t + 0.06, 0.09, 2.3, 0.008 * I * (0.5 + base), { wet: 0.55 });
+      scatter(Array.from({ length: 10 }, () => ({ t: t + rand(0.02, 0.35), attack: 0.001, decay: 0.05, peak: 0.03 * I, f: 3500 + rand(0, 2500) })), 'highpass', 0.3);
+    },
+    dreadWhisper(pan = 0, level = 1) { // syllables of breath from somewhere off to one side
+      if (!ready()) return; let t = now() + 0.05; const n = 4 + ((Math.random() * 4) | 0);
+      for (let i = 0; i < n; i++) {
+        const d = 0.06 + Math.random() * 0.1, f = 1500 + Math.random() * 2300;
+        noise(t, 0.015, d, 0.045 * level, 'bandpass', f, f * (0.7 + Math.random() * 0.5), 2.4, { pan, wet: 0.6 });
+        noise(t, 0.02, d * 1.1, 0.02 * level, 'bandpass', 650 + Math.random() * 500, 0, 2, { pan, wet: 0.6 });
+        t += d + 0.03 + Math.random() * 0.09;
+      }
+    },
+    dreadCreak(pan = 0, level = 1) { // old wood under the tile
+      if (!ready()) return; const t = now() + 0.02, f = 150 + Math.random() * 90, len = 0.7 + Math.random() * 0.9;
+      tone('sawtooth', f, f * (0.72 + Math.random() * 0.2), t, 0.18, len, 0.02 * level, { lp: 480, q: 7, wet: 0.5, pan, vib: 6.5, vibAmt: 9 });
+      noise(t, 0.15, len, 0.02 * level, 'bandpass', 700, 380, 6, { pan, wet: 0.5 });
+    },
+    dreadKnock(level = 1) { // two or three knocks, from underneath
+      if (!ready()) return; const t = now() + 0.05, n = 2 + ((Math.random() * 2) | 0);
+      for (let i = 0; i < n; i++) {
+        const tt = t + i * (0.34 + Math.random() * 0.12);
+        tone('sine', 125, 52, tt, 0.002, 0.14, 0.28 * level, { wet: 0.3, lp: 520, glide: 0.1 });
+        noise(tt, 0.001, 0.05, 0.12 * level, 'lowpass', 700, 220, 0.8, { wet: 0.25 });
+      }
+    },
+    dreadFlick(level = 1) { // the lamp stutters
+      if (!ready()) return; const t = now();
+      tone('square', 100, 100, t, 0.002, 0.1, 0.016 * level, { lp: 1400, wet: 0.2 });
+      noise(t, 0.001, 0.12, 0.05 * level, 'highpass', 4200, 6800, 0.8, { wet: 0.2 });
     },
     heartbeat(v = 1) { // from under the tile, barely there
       if (!ready()) return; const t = now();
@@ -8508,7 +8678,7 @@ canvas.addEventListener('webglcontextrestored', () => {
 /* ---------- 23. boot + loop ---------- */
 // The bin is available to everyone from this level onward, including returning players.
 const BIN_UNLOCK_LEVEL = 20;
-const BIN_SCRIPT = 'bin.js?v=20';
+const BIN_SCRIPT = 'bin.js?v=21';
 const BIN_RETRY_MS = [1500, 4000, 10000];
 let binRequest = null, binRetryTimer = 0, binFailures = 0, binLoadLevel = 0, binTapAfter = 0;
 let binInitStarted = false;
@@ -8550,7 +8720,7 @@ async function loadBinScript() {
 function initBinStage() {
   return createBinStage({
     get camCur() { return camCur; }, get ENV() { return ENV; }, get noticeActive() { return sayTimer > 0; },
-    $, BIN, BINS, BOARD, EDGE_X, G, GRAIN, HORIZON, INSET, MAX_ANISO, PALETTE, PUD, PUD_GEO, SMEAR, SND, SPR, STAIN, TAU, TOP, TOWER, V3,
+    $, RUN, BIN, BINS, BOARD, EDGE_X, G, GRAIN, HORIZON, INSET, MAX_ANISO, PALETTE, PUD, PUD_GEO, SMEAR, SND, SPR, STAIN, TAU, TOP, TOWER, V3,
     addMold, animatePiece, applyCam, baseRackMood, binAge, binRecord, binTapped, BIN_UNLOCK_LEVEL, blobMesh, buildBoard, buildModel, camMove, camera, canvasTex,
     clamp, clearCutPreview, clearPieces, clearPuddles, computeLayout, controls, cutKnown, cutOptions, cutUI, deselect, disposeGhost,
     disposeGroup, disposeModel, drawSmears, dropPuddle, dustBurst, easeIn, easeOut, endDrag, exitCutMode, faceHas, faceMat, faceMid,
@@ -8643,6 +8813,142 @@ document.addEventListener('visibilitychange', () => {
 });
 new ResizeObserver(() => resize()).observe(stageEl);
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+/* ---------- 24. the dread director ----------
+   It starts innocent: bright room, smiling blocks. The deeper the level (and the more has been cut) the more the room darkens,
+   the music sags, the faces stop smiling. A cut is a held breath: the dread climbs while a finger drags the seam, the sound
+   falls away just before the last blade closes, and the break is short, loud and followed by ringing.
+   It only watches the game (G.cut and its fx); nothing in the cutting code calls it. */
+const DREAD = (() => {
+  const el = document.createElement('div');
+  el.id = 'dread'; el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = '<i class="vig"></i><i class="wash"></i><i class="blood"></i><i class="grain"></i><b class="bar t"></b><b class="bar b"></b>';
+  stageEl.appendChild(el);
+  let cutsDone = 0; try { cutsDone = parseInt(localStorage.getItem('bp.cutsDone'), 10) || 0; } catch (e) { }
+  const FX = DREAD_FX, seen = {};
+  const S = {
+    base: -1, tens: 0, tgt: 0, rise: 0, hit: 0, cine: 0, kick: 0, ring: 0, quiet: 0, duck: 0, hitstop: 0,
+    stroke: null, strokeT: 0, fx: null, sev: false, held: false, lastShake: 0, frame: 0,
+    flickLeft: 0, flickT: 0, nextCreak: 18, nextWhisper: 16, nextFlick: 10, nextKnock: 45, nextWatch: 1
+  };
+  // how strongly it all plays: the nightmare slider scales it, reduced motion tones the movement down
+  const intensity = () => (nightmare ? 0.7 + 0.5 * strength : 0.82) * (reduceMotion.matches ? 0.6 : 1);
+
+  function baseNow() {
+    if (G.mode === 'title') return 0.03;
+    const L = Math.max(1, G.level || 1);
+    let b = (1 - Math.exp(-(L - 1) / 16)) * 0.78;           // level 1: 0, level 10: .33, level 20: .52, level 40: .7
+    if (G.rescue) b = Math.max(b, 0.64) + Math.min(0.26, (G.rescue.T || 1) * 0.014); // down in the bin it is always late
+    return clamp(b + Math.min(0.12, cutsDone / 150), 0, 1);
+  }
+  function impact(sh, I) {
+    const m = clamp(sh / 1.9);
+    S.hit = Math.max(S.hit, (0.2 + 0.3 * m) * I);
+    S.kick = Math.max(S.kick, (0.35 + 0.5 * m) * I);
+    SND.dreadImpact && SND.dreadImpact(m * (0.55 + 0.45 * S.base));
+  }
+  function spooked(sec) {
+    for (const q of G.pieces) if (q.state === 'rack' && !q.isPart && q.m && q.hasFace) setMood(q, S.base > 0.5 ? 'shock' : 'startle', sec);
+  }
+  function sever(I) {
+    cutsDone++; try { localStorage.setItem('bp.cutsDone', String(cutsDone)); } catch (e) { }
+    S.hit = I; S.kick = 2.2 * I; S.quiet = 0; S.ring = 1;
+    if (!reduceMotion.matches) S.hitstop = 0.06 * I;       // a beat of stillness as it parts
+    SND.dreadSever && SND.dreadSever(I, S.base);
+    spooked(1.6);
+  }
+  function observe(dt, I) {
+    const c = G.cut; let tgt = 0, rise = 0;
+    if (!c) { S.stroke = null; S.fx = null; }
+    else if (c.mode === 'choose') tgt = 0.1;
+    else if (c.mode === 'aim') {
+      tgt = c.p && c.p.state === 'cutspot' ? 0.24 : 0.16;
+      if (c.stroke) {                                      // a finger is dragging the seam
+        if (S.stroke !== c.stroke) { S.stroke = c.stroke; S.strokeT = 0; }
+        S.strokeT += dt;
+        tgt = (c.stroke.seam ? 0.56 : 0.4) + Math.min(0.16, S.strokeT * 0.06);
+        rise = clamp(0.25 + S.strokeT / 2.4) * (c.stroke.seam ? 1 : 0.55);
+      } else S.stroke = null;
+    } else if (c.mode === 'anim' && c.fx) {
+      const F = c.fx; S.stroke = null;
+      if (S.fx !== F) { S.fx = F; S.sev = false; S.held = false; S.lastShake = F.shake || 0; }
+      if (!F.parts) {
+        const prog = F.nSnip ? clamp((F.snips || 0) / F.nSnip) : clamp(F.t / 4.5);
+        tgt = 0.66 + 0.24 * Math.max(prog, clamp(F.t / 7)); rise = 1;
+        const sh = F.shake || 0;
+        if (F.t > 0.15 && sh - S.lastShake > 0.3) impact(sh, I);
+        S.lastShake = sh;
+        const last = (F.nSnip && (F.snips || 0) >= F.nSnip - 1) || (F.fired && F.fired.has('a3')) || (F.steps && F.stepI >= F.steps.length - 2) || F.t > (F.kind === 'tear' ? 3 : 5);
+        if (!S.held && last) { S.held = true; S.quiet = 1.1; SND.dreadHold && SND.dreadHold(I); }
+      } else { tgt = 1; if (!S.sev) { S.sev = true; sever(I); } }
+    }
+    S.tgt = tgt; S.rise = rise;
+  }
+  function camera(t, I) {
+    const dist = camCur.pos.distanceTo(camCur.target) / 12, motion = reduceMotion.matches ? 0.15 : 1;
+    const amp = (0.004 * S.base * S.base + 0.02 * S.tens * S.tens + 0.06 * S.kick) * dist * I * motion;
+    FX.x = amp * (Math.sin(t * 13.7) + 0.6 * Math.sin(t * 29.3 + 1.7));
+    FX.y = amp * (Math.sin(t * 11.3 + 2.1) + 0.6 * Math.sin(t * 31.1));
+    FX.z = amp * 0.6 * Math.sin(t * 9.1 + 0.4);
+    FX.roll = motion * I * (S.base * 0.014 * Math.sin(t * 0.27) + S.tens * 0.012 * Math.sin(t * 17.3) + S.kick * 0.018 * Math.sin(t * 43.1));
+    FX.fov = 1 - I * motion * (0.045 * S.tens * S.tens + 0.05 * Math.min(1, S.kick)); // the room closes in as it comes
+    FX.cam = amp > 1e-5 || Math.abs(FX.roll) > 1e-5 || FX.fov < 0.9995;
+  }
+  function ambient(dt, I) {
+    if (G.mode !== 'play' || (G.cut && G.cut.mode === 'anim') || S.tens > 0.3) return;
+    const b = S.base, slow = 1.3 - b * 0.7;
+    if (b > 0.2 && (S.nextCreak -= dt) <= 0) { S.nextCreak = rand(18, 40) * slow; SND.dreadCreak && SND.dreadCreak(rand(-0.7, 0.7), I * b); }
+    if (b > 0.3 && (S.nextWhisper -= dt) <= 0) { S.nextWhisper = rand(16, 34) * slow; SND.dreadWhisper && SND.dreadWhisper(rand(-0.8, 0.8), I * clamp(b + 0.1)); }
+    if (b > 0.5 && (S.nextKnock -= dt) <= 0) { S.nextKnock = rand(40, 80) * slow; SND.dreadKnock && SND.dreadKnock(I * b); }
+    if (b > 0.28 && !reduceMotion.matches && S.flickLeft <= 0 && (S.nextFlick -= dt) <= 0) {
+      S.nextFlick = rand(8, 20) * slow; S.flickLeft = rand(0.3, 0.6); SND.dreadFlick && SND.dreadFlick(I);
+    }
+  }
+  function watchers(dt) {                                  // while a block is being cut the others in the rack cannot look away
+    if (!G.cut || S.tens < 0.3 || (S.nextWatch -= dt) > 0) return;
+    S.nextWatch = rand(0.9, 1.6);
+    const rack = G.pieces.filter(q => q.state === 'rack' && !q.isPart && q.m && q.hasFace);
+    if (rack.length) setMood(rack[(Math.random() * rack.length) | 0], ['swallow', 'watch', 'flinch'][(Math.random() * 3) | 0], 1.0);
+  }
+  function paint(I) {
+    const d = clamp(S.base * I), tn = clamp(S.tens * I), h = clamp(S.hit), c = S.cine;
+    const set = (k, v) => { const r = Math.round(v * 100) / 100; if (seen[k] !== r) { seen[k] = r; el.style.setProperty(k, String(r)); } };
+    set('--dread', d); set('--tens', tn); set('--hit', h); set('--cine', c);
+    if ((S.frame & 1) === 0 && quality !== 'low') {       // the colour drains as it gets worse
+      const sat = 1 - 0.4 * d - 0.18 * tn - 0.3 * h, con = 1 + 0.1 * d + 0.08 * tn;
+      const f = sat < 0.995 || con > 1.005 ? 'saturate(' + sat.toFixed(2) + ') contrast(' + con.toFixed(2) + ')' : '';
+      if (f !== seen.f) { seen.f = f; canvas.style.filter = f; }
+    }
+  }
+  function update(dt) {
+    S.frame++;
+    const I = intensity(), t = G.time, b = baseNow();
+    S.base = S.base < 0 ? b : S.base + (b - S.base) * (1 - Math.exp(-dt * 0.6));
+    observe(dt, I);
+    S.tens += (S.tgt - S.tens) * (1 - Math.exp(-dt * (S.tgt > S.tens ? 2.6 : 0.75)));
+    S.hit *= Math.exp(-dt * 5); S.kick *= Math.exp(-dt * 6.5);
+    S.ring = Math.max(0, S.ring - dt / 2.8); S.quiet = Math.max(0, S.quiet - dt);
+    const cineT = G.cut && G.cut.mode === 'anim' ? 0.7 + 0.3 * S.tens : 0;
+    S.cine += (cineT - S.cine) * (1 - Math.exp(-dt * (cineT ? 5 : 2.2)));
+    const duckT = S.quiet > 0 ? 1 : S.tens * 0.3;
+    S.duck += (duckT - S.duck) * (1 - Math.exp(-dt * (duckT > S.duck ? 14 : 3)));
+    // light: dimmer and redder with the dread, and (late, and never with reduced motion) a lamp that stutters
+    FX.base = S.base;
+    FX.dim = clamp(S.base * 0.5 + S.tens * 0.4) * I; FX.red = clamp(S.tens * 0.55 + S.hit * 0.5) * I;
+    if (S.flickLeft > 0) { S.flickLeft -= dt; if ((S.flickT -= dt) <= 0) { S.flickT = 0.06; FX.flick = Math.random() < 0.55 ? 0.35 + 0.4 * Math.random() : 1; } if (S.flickLeft <= 0) FX.flick = 1; }
+    FX.on = FX.dim > 0.002 || FX.red > 0.002 || FX.flick !== 1;
+    camera(t, I);
+    // the existing haunting (heartbeat, bells, dusk, vignette pulse) follows the dread
+    haunt = Math.max(haunt, Math.max(0, S.base - 0.4) * 0.6 * I, S.tens * 0.92 * I);
+    ambient(dt, I); watchers(dt);
+    if ((S.frame & 3) === 0) {
+      SND.dread && SND.dread(S.base * I, S.tens * I, S.quiet > 0, S.rise * I);
+      SND.music && SND.music.setDread && SND.music.setDread(S.base * I, S.duck, S.ring);
+    }
+    paint(I);
+  }
+  const scaleDt = dt => { if (S.hitstop > 0) { S.hitstop -= dt; return dt * 0.05; } return dt; };
+  return { update, scaleDt, S, get base() { return S.base; } };
+})();
 function boot(checkpoint) {
   let bin = readRecord('bp.bin'), tower = readRecord('bp.tower'), L = loadLevel();
   clearClock = bin?.clearClock || 0;
@@ -8664,6 +8970,7 @@ function boot(checkpoint) {
 }
 let last = performance.now(), MANUAL = false;
 function tick(dt) {
+  DREAD.update(dt); dt = DREAD.scaleDt(dt);
   updateHaunting(dt);
   updateDusk(dt);
   SND.atmosphere(haunt);
@@ -8687,6 +8994,7 @@ window.__bp = { get rescue() { return binStage; }, meatTex: ci => meatTextures(c
   manual(v) { MANUAL = v; last = performance.now(); },
   advance(sec, fps = 60) { const n = Math.max(1, Math.round(sec * fps)); for (let i = 0; i < n; i++) if (!G.paused) tick(1 / fps); renderer.render(scene, camera); },
   render() { renderer.render(scene, camera); } };
+window.__bp.dread = DREAD;
 
 })();
 </script>

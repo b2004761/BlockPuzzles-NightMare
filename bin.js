@@ -1,7 +1,7 @@
 'use strict';
 // Loaded when the main game reaches the unlock level. Shared objects belong to the host game.
 function createBinStage(engine) {
-  const { $, BIN, BINS, BOARD, EDGE_X, G, GRAIN, HORIZON, INSET, MAX_ANISO, PALETTE, PUD, PUD_GEO, SMEAR, SND, SPR, STAIN, TAU, TOP, TOWER, V3,
+  const { $, RUN, BIN, BINS, BOARD, EDGE_X, G, GRAIN, HORIZON, INSET, MAX_ANISO, PALETTE, PUD, PUD_GEO, SMEAR, SND, SPR, STAIN, TAU, TOP, TOWER, V3,
     animatePiece, applyCam, baseRackMood, binRecord, binTapped, BIN_UNLOCK_LEVEL, blobMesh, buildBoard, buildModel, camMove, camera, canvasTex,
     clamp, clearCutPreview, clearPieces, clearPuddles, computeLayout, controls, cutKnown, cutOptions, cutUI, deselect, disposeGhost,
     disposeGroup, disposeModel, drawSmears, dropPuddle, dustBurst, easeIn, easeOut, endDrag, exitCutMode, faceHas, faceMat, faceMid,
@@ -279,16 +279,39 @@ function symRound(P, s, shift) {
 // Keep the source IDs stable for later rotation cycles. Round 8 teaches
 // why two pieces of the same block only count once, so show it second.
 const BIN_OPENING = [1, 8, 2, 3, 4, 5, 6, 7];
+// Same rounds, same single best layout each, but not the same sequence for everyone: the order is mixed inside small windows (so the
+// difficulty ramp stays) and every round after the opening is turned or mirrored and recoloured. Both are plain functions of (run, T).
+let BIN_RUN = 0;
+function setBinRun(seed) { BIN_RUN = seed >>> 0; }
+function binMix(a, b) { let n = Math.imul((a | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((b | 0) + 0x7f4a7c15, 0xc2b2ae35); n ^= n >>> 13; n = Math.imul(n, 0x27d4eb2d); n ^= n >>> 15; return n >>> 0; }
+function binRand(seed) { let a = (seed >>> 0) || 1; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function binWindow(k, total, W, seed) { // where item k of `total` ends up when each window of W items is shuffled
+  const w0 = k - k % W, size = Math.min(W, total - w0), r = binRand(binMix(seed, w0)), order = Array.from({ length: size }, (_, i) => i);
+  for (let i = size - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  return w0 + order[k - w0];
+}
 function rescuePuzzle(T, secondTile) {
-  const L = binRoundLines(), N = L.length;
+  const L = binRoundLines(), N = L.length, run = BIN_RUN, mixed = run !== 0, open = BIN_OPENING.length;
   if (T <= N) {
-    // An existing 6x6 second tile means the player already beat the old
-    // second puzzle. Finish their original sequence without repeating it.
-    const source = secondTile?.n === 6 ? T : (BIN_OPENING[T - 1] ?? T);
-    return Object.assign(decodeRound(L[Math.max(1, source) - 1]), { T });
+    // An existing 6x6 second tile means the player already beat the old second puzzle. Finish their original sequence
+    // without repeating it, and without reshuffling what they were still going to meet.
+    const legacy = secondTile?.n === 6;
+    let source = legacy ? T : (BIN_OPENING[T - 1] ?? T);
+    if (!legacy && mixed && T > open) source = open + 1 + binWindow(T - open - 1, N - open, 6, run);
+    let P = decodeRound(L[Math.max(1, source) - 1]);
+    if (!legacy && mixed && T > open) {
+      const r = binRand(binMix(run, T * 31 + 7)), s = (r() * 8) | 0;
+      P = symRound(P, s, (r() * PALETTE.length) | 0);
+      const kinds = P.kinds.slice(); // the faults are only a look: a hole, a nail or a patch of sog take the same nothing
+      for (let i = kinds.length - 1; i > 0; i--) { const j = (r() * (i + 1)) | 0; [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
+      P = Object.assign({}, P, { kinds });
+    }
+    return Object.assign(P, { T });
   }
-  const i = T - 1 - N, loop = N - 4, base = 5 + (i % loop), cycle = (i / loop) | 0;
-  return Object.assign(symRound(decodeRound(L[base - 1]), 1 + (cycle % 7), 7 * (cycle + 1)), { T });
+  const i = T - 1 - N, loop = N - 4, cycle = (i / loop) | 0;
+  const k = mixed ? binWindow(i % loop, loop, 8, binMix(run, cycle)) : i % loop, base = 5 + k;
+  const s = 1 + ((cycle + (mixed ? run % 7 : 0)) % 7); // never the identity again
+  return Object.assign(symRound(decodeRound(L[base - 1]), s, 7 * (cycle + 1) + (mixed ? run % PALETTE.length : 0)), { T });
 }
 // the reference route: which body each cell of the mould belongs to
 function rescueAnswer(R) {
@@ -303,6 +326,7 @@ function rescueAnswer(R) {
   return (R.answer = { own, need });
 }
 
+setBinRun(RUN);
 
 /* ---------- 19d. the edge of the world: bare dirt, a kiln, and the tiles laid there ---------- */
 // Far off to one side the tiled floor simply stops. Past it is bare dirt; nobody goes there.
